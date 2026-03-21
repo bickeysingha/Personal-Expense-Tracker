@@ -17,28 +17,92 @@ def save_categories():
     with open('categories.json','w') as f:
         json.dump(st.session_state.categories,f)
 
-# def load_transactions(file):
-#     try:
-#         df=pd.read_csv(file)
-#         df.columns=[col.strip() for col in df.columns]
-#         df['Amount']=df['Amount'].str.replace(",","").astype(float)
-#         df['Date']=pd.to_datetime(df['Date'],format="%d %b %Y")
-#         # st.write(df)
-#         return df
-#     except Exception as e:
-#         st.error(f"Error processing the file: {e}")
-#         return None
+
 def load_transactions(file):
     try:
         df = pd.read_csv(file)
+
+        
+        #  CLEAN COLUMN NAMES
+       
         df.columns = [col.strip() for col in df.columns]
 
-        # FIX: safely handle both string and numeric
-        df['Amount'] = df['Amount'].astype(str).str.replace(",", "", regex=False).astype(float)
+        
+        # AUTO-DETECT COLUMNS
+        
+        def find_col(possible_names):
+            for col in df.columns:
+                if any(name in col.lower() for name in possible_names):
+                    return col
+            return None
 
-        df['Date'] = pd.to_datetime(df['Date'], format="%d %b %Y")
+        amount_col = find_col(['amount', 'amt', 'value'])
+        date_col = find_col(['date', 'time'])
+        type_col = find_col(['debit', 'credit', 'type'])
+        details_col = find_col(['details', 'description', 'narration', 'remark'])
 
-        return  categorize_transactions(df)
+        if not amount_col or not date_col:
+            st.error("CSV must contain Amount and Date columns")
+            return None
+
+        
+        #  UNIVERSAL AMOUNT CLEAN
+        
+        df[amount_col] = pd.to_numeric(
+            df[amount_col]
+            .astype(str)
+            .str.replace(",", "", regex=False)
+            .str.replace("₹", "", regex=False)
+            .str.replace("INR", "", regex=False)
+            .str.strip(),
+            errors='coerce'
+        )
+
+       
+        #  UNIVERSAL DATE CLEAN
+       
+        df[date_col] = pd.to_datetime(
+            df[date_col],
+            format='mixed',
+            dayfirst=True,
+            errors='coerce'
+        )
+
+        
+        #  HANDLE DEBIT/CREDIT
+        
+        if type_col:
+            df[type_col] = df[type_col].astype(str).str.strip()
+        else:
+            # If no debit/credit column → infer from amount
+            df['Debit/Credit'] = df[amount_col].apply(
+                lambda x: 'Debit' if x < 0 else 'Credit'
+            )
+            type_col = 'Debit/Credit'
+
+        #  HANDLE DETAILS COLUMN
+       
+        if not details_col:
+            df['Details'] = 'No Details'
+            details_col = 'Details'
+
+        
+        #  DROP BAD ROWS
+        
+        df = df.dropna(subset=[amount_col, date_col])
+
+        
+        #  STANDARDIZE COLUMNS
+        
+        df = df.rename(columns={
+            amount_col: 'Amount',
+            date_col: 'Date',
+            type_col: 'Debit/Credit',
+            details_col: 'Details'
+        })
+
+        return categorize_transactions(df)
+
     except Exception as e:
         st.error(f"Error processing the file: {e}")
         return None
@@ -92,7 +156,7 @@ def main():
               st.subheader('Your Expenses')
               edited_df=st.data_editor(st.session_state.debits_df[['Date','Details','Amount','Category']],
                                        column_config={'Date':st.column_config.DateColumn('Date',format='DD/MM/YYYY'),
-                                                      'Amount':st.column_config.NumberColumn('Amount',format='%.2f AED'),
+                                                      'Amount':st.column_config.NumberColumn('Amount',format='%.2f '),
                                                       'Category':st.column_config.SelectboxColumn('Category',options=list(st.session_state.categories.keys()))},
                                                       hide_index=True,
                                                       use_container_width=True,
@@ -112,7 +176,7 @@ def main():
               category_totals=category_totals.sort_values(by='Amount',ascending=False)
               st.dataframe(
                   category_totals,
-                  column_config={'Amount':st.column_config.NumberColumn('Amount',format='%%.2f AED')},
+                  column_config={'Amount':st.column_config.NumberColumn('Amount',format='%.2f ')},
                   use_container_width=True,
                   hide_index=True)
               fig=px.pie(
@@ -127,7 +191,7 @@ def main():
             with tab2:
               st.subheader('Payments Summary')
               total_payments=credits_df['Amount'].sum()
-              st.metric('Total Payments',f"{total_payments:,.2f} AED")
+              st.metric('Total Payments',f"{total_payments:,.2f} ")
               st.write(credits_df)
 
 main()
