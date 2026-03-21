@@ -1,4 +1,4 @@
-💸 Expense Tracker App (Streamlit)
+💸 Expense Analyzer App (Streamlit)
 
  A simple yet powerful Expense Tracking Dashboard built with Streamlit, Pandas, and Plotly.
  Upload your bank transaction CSV and instantly visualize your spending.
